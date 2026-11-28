@@ -16,6 +16,11 @@ elpa/
 eln-cache/
 
 # Runtime/session state
+elfeed.stats
+persist/
+projects.eld
+recentf.eld
+tramp
 ..emacs.d-tabspaces-session.el
 # desktop.el: the live file, its lock, and the .YYYYMMDDThhmmss snapshots
 .emacs.desktop
