@@ -3882,14 +3882,19 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
 
   ;; Use Emacs's Tree-sitter Markdown mode for Markdown files.  The
   ;; `markdown' and `markdown-inline' grammars must both be installed.
+  ;; Remap rather than `:mode': markdown-mode's autoload prepends its
+  ;; `auto-mode-alist' entry after this `:ensure nil' block has run.
+  ;; `:commands' supplies the autoload Emacs itself lacks.
   (use-package markdown-ts-mode
     :ensure nil
-    :mode ("\\.md\\'" "\\.markdown\\'")
+    :commands markdown-ts-mode
+    :init (add-to-list 'major-mode-remap-alist '(markdown-mode . markdown-ts-mode))
     :custom
     (markdown-ts-table-auto-align t))
 
   ;; Keep Markdown almost rendered in the editable buffer, revealing the
   ;; source syntax only for the element at point.
+  (use-package markdown-table-wrap :after markdown-ts-mode)
   (use-package markdown-ts-appear
     :ensure (:host github :repo "Thysrael/markdown-ts-appear")
     :after markdown-ts-mode
@@ -3898,6 +3903,13 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
     (markdown-ts-appear-table-style 'unicode)
     (markdown-ts-appear-code-fence-style 'connected)
     (markdown-ts-appear-render-callouts t))
+
+  (use-package textui
+    :install-if (not my-phone-p)
+    :ensure (:host github :repo "yibie/textui"))
+  (use-package md-mode
+    :install-if (not my-phone-p)
+    :ensure (:host github :repo "yibie/md-mode"))
 
   (use-package edit-indirect :install-if (not my-phone-p))
   (use-package json-mode)
