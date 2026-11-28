@@ -3965,7 +3965,16 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
     ;; since nothing ever provided the feature.  Elpaca installs erlang as a
     ;; declared dependency; loading erlang-ts pulls it in.
     (use-package erlang-ts
-      :mode ("\\.erl\\'" . erlang-ts-mode))
+      :mode ("\\.erl\\'" . erlang-ts-mode)
+      :hook (erlang-ts-mode . sj-erlang-ts-propertize-before-fontify)
+      :config
+      ;; A font-lock `:match' regexp can trigger `syntax-propertize', whose
+      ;; erlang-ts function runs its own tree-sitter query; that nested query
+      ;; segfaults Emacs 31.1 with libtree-sitter 0.27.  Propertizing first
+      ;; keeps the regexp from triggering it.
+      (defun sj-erlang-ts-propertize-before-fontify ()
+        (add-function :before (local 'font-lock-fontify-region-function)
+                      (lambda (_beg end &rest _) (syntax-propertize end)))))
     (use-package elixir-mode)
 
     (use-package eglot
