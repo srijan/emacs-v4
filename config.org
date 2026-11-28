@@ -4727,6 +4727,19 @@ This Emacs build has no AVIF support, so AVIF images in eww and elfeed render as
                           "CREATE TABLE IF NOT EXISTS visits (
                              ts TEXT NOT NULL, url TEXT NOT NULL,
                              title TEXT, via TEXT NOT NULL, context TEXT)")
+          ;; Ratings and reading time from elfeed (see "Feeds"); promnesia
+          ;; only reads `visits'.
+          (sqlite-execute sj-visits--db
+                          "CREATE TABLE IF NOT EXISTS elfeed_feedback (
+                             ts TEXT NOT NULL, entry TEXT NOT NULL, url TEXT,
+                             title TEXT, feed TEXT, words INTEGER,
+                             kind TEXT NOT NULL, value INTEGER NOT NULL)")
+          ;; Seconds spent in buffers that dispatched links filled (see
+          ;; "Reading clock" below); entry is set when opened from elfeed.
+          (sqlite-execute sj-visits--db
+                          "CREATE TABLE IF NOT EXISTS read_time (
+                             ts TEXT NOT NULL, url TEXT, via TEXT, context TEXT,
+                             entry TEXT, seconds INTEGER NOT NULL)")
           sj-visits--db)))
 
   (defun sj-visits--scrub (url)
@@ -4821,6 +4834,154 @@ This Emacs build has no AVIF support, so AVIF images in eww and elfeed render as
                              (or (elfeed-meta feed :title) (elfeed-feed-title feed))))))
 
   (add-hook 'eww-after-render-hook #'sj-visits--eww-after-render)
+
+  ;; Reading clock: seconds actually spent on what was opened.  A 5s timer
+  ;; counts time for the buffer in the selected window while the frame has
+  ;; focus and input came recently.  Targets are elfeed entries (logged to
+  ;; elfeed_feedback by "Feeds") and buffers tagged with the visit that
+  ;; filled them (logged to read_time).  eww buffers are tagged on render;
+  ;; other handlers fetch asynchronously and often reuse one buffer, so the
+  ;; handler's buffer (`sj-visits-handler-buffers') takes the dispatch once
+  ;; it is selected with new content within `sj-visits-tag-seconds'.
+  (defcustom sj-visits-idle-seconds 120
+    "No input for this many seconds pauses the reading clock."
+    :type 'integer)
+
+  (defcustom sj-visits-handler-buffers
+    '((reddit . "\\`\\*reddigg-comments\\*\\'")
+      (hn . "\\`\\*HNComments\\*\\'")
+      (mastodon . mastodon-mode)
+      (lemmy . lem-mode)
+      (jira . jira-detail-mode)
+      (confluence . confluence-page-mode))
+    "The buffer each `sj-browse-url-handlers' key fills, for the reading clock.
+  Each value is a buffer-name regexp or a major mode (derived modes match).
+  Dispatches to handlers not listed here (or eww) are not timed."
+    :type '(alist :key-type symbol :value-type (choice regexp symbol)))
+
+  (defcustom sj-visits-tag-seconds 30
+    "A buffer filled later than this after a dispatch is not tagged with it."
+    :type 'integer)
+
+  (defvar-local sj-visits-clock--visit nil
+    "Visit plist (:url :via :context :entry) this buffer's reading time counts for.")
+  (defvar sj-visits-clock--pending nil
+    "Last dispatch not yet matched to a buffer: a visit plist plus :time
+  and :ticks (buffer modified ticks then).")
+  (defvar sj-visits-clock--target nil "Elfeed entry or visit plist being timed.")
+  (defvar sj-visits-clock--seconds 0 "Seconds counted for `sj-visits-clock--target'.")
+  (defvar sj-visits-clock--timer nil)
+
+  (defun sj-visits-clock--flush ()
+    "Log the time counted for the target and reset the clock."
+    (when (and sj-visits-clock--target (> sj-visits-clock--seconds 0))
+      (if (consp sj-visits-clock--target)
+          (condition-case err
+              (let ((v sj-visits-clock--target))
+                (sqlite-execute
+                 (sj-visits--db)
+                 "INSERT INTO read_time (ts, url, via, context, entry, seconds)
+                  VALUES (?, ?, ?, ?, ?, ?)"
+                 (list (format-time-string "%FT%T%:z") (plist-get v :url)
+                       (format "%s" (plist-get v :via)) (plist-get v :context)
+                       (plist-get v :entry) sj-visits-clock--seconds)))
+            (error (message "sj-visits: %s" (error-message-string err))))
+        (sj-elfeed-feedback-log sj-visits-clock--target "seconds" sj-visits-clock--seconds)))
+    (setq sj-visits-clock--target nil
+          sj-visits-clock--seconds 0))
+
+  (defun sj-visits-clock--handler-buffer-p (via buffer)
+    "Non-nil if BUFFER is the kind of buffer handler VIA fills."
+    (when-let* ((match (alist-get via sj-visits-handler-buffers)))
+      (if (stringp match)
+          (string-match-p match (buffer-name buffer))
+        (provided-mode-derived-p (buffer-local-value 'major-mode buffer) match))))
+
+  (defun sj-visits-clock--maybe-tag (buffer)
+    "Tag BUFFER with the pending dispatch if its handler just filled it."
+    (when-let* ((p sj-visits-clock--pending))
+      (cond
+       ((> (- (float-time) (plist-get p :time)) sj-visits-tag-seconds)
+        (setq sj-visits-clock--pending nil))
+       ;; An unchanged tick is a stale buffer from an earlier visit, still
+       ;; showing while the new one loads.
+       ((and (sj-visits-clock--handler-buffer-p (plist-get p :via) buffer)
+             (not (eql (buffer-modified-tick buffer)
+                       (gethash buffer (plist-get p :ticks)))))
+        (with-current-buffer buffer
+          (setq sj-visits-clock--visit p))
+        (setq sj-visits-clock--pending nil)))))
+
+  (defun sj-visits-clock--tracked-p (buffer)
+    (or (buffer-local-value 'sj-visits-clock--visit buffer)
+        (eq (buffer-local-value 'major-mode buffer) 'elfeed-show-mode)))
+
+  (defun sj-visits-clock--tick ()
+    "Count 5s for the target in the selected window if Emacs has focus and input.
+  Switching away or losing focus pauses the clock; selecting another target
+  logs the total.  The timer stops when nothing is left to time."
+    (let ((buffer (window-buffer (selected-window))))
+      (sj-visits-clock--maybe-tag buffer)
+      (let ((target (with-current-buffer buffer
+                      (if (derived-mode-p 'elfeed-show-mode)
+                          (bound-and-true-p elfeed-show-entry)
+                        sj-visits-clock--visit))))
+        (when (and target (not (eq target sj-visits-clock--target)))
+          (sj-visits-clock--flush)
+          (setq sj-visits-clock--target target))
+        ;; shortcut: the idle stretch before the cutoff still counts;
+        ;; subtract it if walk-aways skew the totals.
+        (when (and target (frame-focus-state)
+                   (< (float-time (or (current-idle-time) 0)) sj-visits-idle-seconds))
+          (cl-incf sj-visits-clock--seconds 5)))
+      (unless (or sj-visits-clock--pending
+                  (seq-some #'sj-visits-clock--tracked-p (buffer-list)))
+        (sj-visits-clock--flush)
+        (cancel-timer sj-visits-clock--timer)
+        (setq sj-visits-clock--timer nil))))
+
+  (defun sj-visits-clock-start ()
+    "Run the reading clock until nothing is left to time."
+    (unless (timerp sj-visits-clock--timer)
+      (setq sj-visits-clock--timer (run-at-time 5 5 #'sj-visits-clock--tick))))
+
+  (define-advice sj-browse-url (:before (url &rest _) sj-visits-clock)
+    "Remember this dispatch so the buffer its handler fills can be timed."
+    (condition-case err
+        (let ((via (or (car (sj-browse-url--match url)) sj-browse-url-default-handler)))
+          (when (or (eq via sj-browse-url-default-handler)
+                    (assq via sj-visits-handler-buffers))
+            (let ((ticks (make-hash-table :test 'eq))
+                  (entry (cond ((derived-mode-p 'elfeed-show-mode) elfeed-show-entry)
+                               ((derived-mode-p 'elfeed-search-mode)
+                                (elfeed-search-selected :ignore-region)))))
+              (dolist (b (buffer-list))
+                (puthash b (buffer-modified-tick b) ticks))
+              (setq sj-visits-clock--pending
+                    (list :url url :via via
+                          :context (sj-visits--context)
+                          :entry (and entry (format "%S" (elfeed-entry-id entry)))
+                          :time (float-time) :ticks ticks))
+              (sj-visits-clock-start))))
+      (error (message "sj-visits: %s" (error-message-string err)))))
+
+  (defun sj-visits-clock--eww-render ()
+    "Tag this eww buffer with the page it just rendered.
+  A fresh dispatch to eww supplies the visit (and its elfeed entry); in-eww
+  navigation starts a plain eww visit.  Re-rendering the same URL keeps the tag."
+    (let ((p sj-visits-clock--pending)
+          (url (plist-get eww-data :url)))
+      (cond
+       ((and p (eq (plist-get p :via) sj-browse-url-default-handler)
+             (<= (- (float-time) (plist-get p :time)) sj-visits-tag-seconds))
+        (setq sj-visits-clock--visit p
+              sj-visits-clock--pending nil))
+       ((not (equal url (plist-get sj-visits-clock--visit :url)))
+        (setq sj-visits-clock--visit (list :url url :via "eww")))))
+    (sj-visits-clock-start))
+
+  (add-hook 'eww-after-render-hook #'sj-visits-clock--eww-render)
+  (add-hook 'kill-emacs-hook #'sj-visits-clock--flush)
 #+end_src
 *** Linkding
 #+begin_src emacs-lisp :tangle "post-init.el"
@@ -4905,8 +5066,9 @@ This Emacs build has no AVIF support, so AVIF images in eww and elfeed render as
     (elfeed-log-level 'debug)
     (elfeed-search-title-max-width 120)
     ;; Room for "<feed title> (<tags>)"; the default 30 squeezes long feed
-    ;; names onto a second line.
-    (elfeed-search-trailing-width 64)
+    ;; names onto a second line.  +6 for the elfeed-score column, which
+    ;; `elfeed-score-print-entry' leaves out of its title width.
+    (elfeed-search-trailing-width 70)
     :bind (:map elfeed-search-mode-map
                 ("G" . sj-elfeed-fever-catch-up))
     :hook
@@ -5094,6 +5256,13 @@ This Emacs build has no AVIF support, so AVIF images in eww and elfeed render as
   (use-package elfeed-score
     :after elfeed
     :demand t
+    :custom
+    (elfeed-search-print-entry-function #'elfeed-score-print-entry)
+    :bind (:map elfeed-score-map
+                ("u" . sj-elfeed-rate-up)
+                ("d" . sj-elfeed-rate-down))
+    ;; The reading clock itself is in "Visit log".
+    :hook (elfeed-show-mode . sj-visits-clock-start)
     :config
     (define-key elfeed-search-mode-map (kbd "=") elfeed-score-map)
     (define-key elfeed-show-mode-map (kbd "=") elfeed-score-map)
@@ -5121,6 +5290,46 @@ article text.  With no search buffer there is nothing to redraw."
           (apply orig entries))))
     (advice-add 'elfeed-search-update-entry :around
                 #'sj-elfeed-search-update-entry-in-search-buffer)
+
+    ;; Explicit feedback for training scoring later: `= u'/`= d' ratings and
+    ;; seconds actually spent on an entry (from the reading clock in "Visit
+    ;; log"), in the visit db's elfeed_feedback.
+    (defun sj-elfeed-feedback-log (entry kind value)
+      "Log a KIND signal with VALUE for ENTRY to elfeed_feedback.  Never signals."
+      (condition-case err
+          (let ((feed (elfeed-entry-feed entry))
+                (html (elfeed-deref (elfeed-entry-content entry))))
+            (sqlite-execute
+             (sj-visits--db)
+             "INSERT INTO elfeed_feedback (ts, entry, url, title, feed, words, kind, value)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+             (list (format-time-string "%FT%T%:z")
+                   (format "%S" (elfeed-entry-id entry))
+                   (elfeed-entry-link entry)
+                   (elfeed-entry-title entry)
+                   (and feed (or (elfeed-meta feed :title) (elfeed-feed-title feed)))
+                   ;; shortcut: tag-stripped word count, rough on code-heavy posts.
+                   (and (stringp html)
+                        (length (split-string
+                                 (replace-regexp-in-string "<[^>]*>" " " html) nil t)))
+                   kind value)))
+        (error (message "sj-elfeed-feedback: %s" (error-message-string err)))))
+
+    (defun sj-elfeed-rate (value)
+      "Log VALUE as the rating of the selected entries."
+      (dolist (entry (elfeed-search-selected))
+        (sj-elfeed-feedback-log entry "rating" value))
+      (message "Rated %+d" value))
+
+    (defun sj-elfeed-rate-up ()
+      "Rate the selected entries: more like this."
+      (interactive)
+      (sj-elfeed-rate 1))
+
+    (defun sj-elfeed-rate-down ()
+      "Rate the selected entries: less like this."
+      (interactive)
+      (sj-elfeed-rate -1))
 
     (elfeed-score-enable))
 
