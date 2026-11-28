@@ -5652,6 +5652,16 @@ content-script relay, which calls the =SJ_SLACK_WS= handler that feeds
 generation so stale evals are dropped.
 
 #+begin_src emacs-lisp :tangle "post-init.el"
+  (with-eval-after-load 'browser-gt
+    ;; The tab's socket outlives Emacs and keeps posting events at boot;
+    ;; answer them before slack is loaded instead of warning on each one.
+    (browser-gt-register-handler
+     "SJ_SLACK_WS"
+     (lambda (payload)
+       (if (fboundp 'sj-slack-browser--ws-event)
+           (sj-slack-browser--ws-event payload)
+         '((status . "ok"))))))
+
   (with-eval-after-load 'slack
     (require 'browser-gt)
 
@@ -5980,7 +5990,6 @@ generation so stale evals are dropped.
     (advice-add 'slack-ws-open :around #'sj-slack-browser--ws-open)
     (advice-add 'slack-ws-send :around #'sj-slack-browser--ws-send)
     (advice-add 'slack-ws--close :after #'sj-slack-browser--ws-close)
-    (browser-gt-register-handler "SJ_SLACK_WS" #'sj-slack-browser--ws-event)
 
     ;;; File downloads (avatars, thumbnails, attachments) through the tab
 
