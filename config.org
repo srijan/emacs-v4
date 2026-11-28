@@ -4481,6 +4481,20 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
          :error))))
 #+end_src
 ** Social and Browser
+*** AVIF images in shr
+This Emacs build has no AVIF support, so AVIF images in eww and elfeed render as nothing.
+#+begin_src emacs-lisp :tangle "post-init.el"
+  (use-package image-converter
+    :ensure nil
+    :init
+    (setopt image-use-external-converter t)
+    :config
+    ;; The ffmpeg probe lists decoder names, and the AV1 ones aren't called
+    ;; "avif", so AVIF never reaches ffmpeg.  Probe first, or it overwrites this.
+    (image-converter-initialize)
+    (image-converter-add-handler
+     "avif" (lambda (source data-p) (image-converter--convert 'ffmpeg source data-p))))
+#+end_src
 *** EWW Browser
 #+begin_src emacs-lisp :tangle "post-init.el"
   (use-package eww
