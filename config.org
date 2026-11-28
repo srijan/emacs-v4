@@ -3240,6 +3240,7 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
         (sj-agent-shell-new-in-project t))
       (add-to-list 'project-switch-commands '(sj-agent-shell-project "Agent shell") t)
       (setopt agent-shell-preferred-agent-config 'claude-code)
+      (setopt agent-shell-anthropic-default-session-mode-id "auto")
       (setopt agent-shell-anthropic-authentication
               (agent-shell-anthropic-make-authentication :login t))
       (setopt agent-shell-openai-authentication
@@ -3255,7 +3256,17 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
     (use-package agent-shell-dashboard
       :ensure (:host github :repo "wandersoncferreira/agent-shell-dashboard")
       :after agent-shell
-      :commands (agent-shell-dashboard))
+      :commands (agent-shell-dashboard)
+      :config
+      ;; Upstream scans only projectile roots; add project.el ones (issue #2).
+      (defun sj-agent-shell-dashboard-add-project-roots (dirs)
+        (delete-dups
+         (append dirs
+                 (seq-filter #'file-directory-p
+                             (mapcar (lambda (r) (expand-file-name ".agent-shell/transcripts/" r))
+                                     (project-known-project-roots))))))
+      (advice-add 'agent-shell-dashboard--transcript-dirs
+                  :filter-return #'sj-agent-shell-dashboard-add-project-roots))
     ;; Trying against agent-shell-dashboard: live table of open shells.
     (use-package agent-shell-manager
       :ensure (:host github :repo "jethrokuan/agent-shell-manager")
