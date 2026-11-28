@@ -4074,7 +4074,11 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
     (mailcap-add-mailcap-entry "text" "html"
                                '((viewer . "open %s")
                                  (nametemplate . "%s.html")
-                                 (type . "text/html"))))
+                                 (type . "text/html")))
+    ;; Built-in PDF entry only applies under X; open PDF parts in doc-view.
+    (mailcap-add-mailcap-entry "application" "pdf"
+                               '((viewer . doc-view-mode)
+                                 (type . "application/pdf"))))
 
   (use-package notmuch
     :install-if (not my-phone-p)
