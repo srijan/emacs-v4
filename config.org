@@ -6301,6 +6301,28 @@ its IPC socket. =C-c v= is the control map (=t= toggle, =n=/=N= next/prev,
     ;; empv starts mpv audio-only by default.
     (setopt empv-mpv-args (remove "--no-video" empv-mpv-args)))
 #+end_src
+*** Git
+
+Browse remote repository files using cached shallow checkouts, without a
+web browser or forge-specific API. With =C-x C-f=, visit
+=/git:https://codeberg.org/OWNER/REPO.git::/= for Dired, or append a
+filename to open it read-only. The first visit downloads the default
+branch's working tree synchronously; subsequent visits reuse the cache.
+
+- =M-x git-vfs-browse=: prompt for a repository URL and open Dired.
+- =M-x git-vfs-open-readme=: open the README with a Dired sidebar.
+- =M-x git-vfs-refresh=: fetch updates and revert the current buffer.
+
+#+begin_src emacs-lisp :tangle "post-init.el"
+  (use-package git-vfs
+    :disabled
+    :ensure nil
+    :load-path "~/workspace/srijan/git-vfs"
+    :demand t
+    :config
+    (git-vfs-mode 1))
+#+end_src
+
 *** GitHub
 #+begin_src emacs-lisp :tangle "post-init.el"
   (use-package github-explorer
