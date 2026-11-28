@@ -1288,7 +1288,11 @@ I'm using tool-bar+ to be able to enable the tool-bar for certain modes/buffers.
              ("M-n" . (lambda () (interactive) (ghostel-send-key "n" "ctrl")))
              :map project-prefix-map
              ("m" . ghostel-project)
-             ("M" . ghostel-project-list-buffers))
+             ("M" . ghostel-project-list-buffers)
+             :map pixel-scroll-precision-mode-map
+             ("<next>" . nil)
+             ("<prior>" . nil)
+             )
       :config
       (defun ghostel-send-C-k-and-kill ()
         "Send `C-k' to ghostel.
