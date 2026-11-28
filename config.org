@@ -6350,6 +6350,21 @@ branch's working tree synchronously; subsequent visits reuse the cache.
     (setopt micropub-me "https://srijan.ch")
     )
 #+end_src
+*** farframe
+A phone-sized web frame for this Emacs, served from the local checkout. It
+listens on loopback (8789 for the page, 8788 for the websocket) behind the
+tailscale serve mounts on port 8443, so it never shares a port or a browser
+origin with Collie at the root path. Nothing loads until ~farframe-start~.
+#+begin_src emacs-lisp :tangle "post-init.el"
+  (use-package farframe
+    :install-if (not my-phone-p)
+    :ensure nil
+    :load-path "~/workspace/srijan/farframe"
+    :commands (farframe-start farframe-url farframe-stop farframe-cancel)
+    :custom
+    (farframe-origin "https://srijans-macbook-pro.tail526e.ts.net:8443")
+    (farframe-token-file (expand-file-name "farframe/token" minimal-emacs-var-dir)))
+#+end_src
 *** IRC
 #+begin_src emacs-lisp :tangle "post-init.el"
   (use-package clatter
