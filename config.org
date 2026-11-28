@@ -3853,7 +3853,15 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
     :custom
     (forge-owned-accounts
      '(("srijan" . ((remote-name . "srijan")))))
-    )
+    :config
+    ;; Stock forge-merge resolves the PR head through a local branch named
+    ;; after head-ref, so it fails for PRs never checked out (e.g. renovate).
+    ;; Use the refs/pullreqs/N ref fetched by the remote's refspec instead.
+    (define-advice forge-merge (:override (pullreq method) use-pullreq-ref)
+      (let ((pullreq (forge-get-pullreq pullreq)))
+        (forge--merge-pullreq (forge-get-repository pullreq) pullreq
+                              (magit-rev-parse (format "refs/pullreqs/%s" (oref pullreq number)))
+                              method))))
   (use-package diff-hl
     :install-if (not my-phone-p)
     :hook ((prog-mode . diff-hl-mode)
