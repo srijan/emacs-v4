@@ -7236,6 +7236,11 @@ Lands the cursor on the channel you were just in, treemacs-style."
     :install-if (not my-phone-p)
     :demand t)
 #+end_src
+- [[https://github.com/sulami/literate-calc-mode.el][literate-calc-mode]]: inline calc results for =x = 2 * 3= lines. =M-x literate-calc-mode= for a scratch buffer, =literate-calc-minor-mode= inside org or markdown.
+#+begin_src emacs-lisp :tangle "post-init.el"
+  (use-package literate-calc-mode
+    :commands (literate-calc-mode literate-calc-minor-mode))
+#+end_src
 - [[https://github.com/pauldub/activity-watch-mode][activity-watch-mode]] sends editing heartbeats to a local ActivityWatch server (http://localhost:5600). If the server is down, the mode turns itself off; re-enable with =M-x global-activity-watch-mode=.
 #+begin_src emacs-lisp :tangle "post-init.el"
   (use-package activity-watch-mode
