@@ -3764,6 +3764,69 @@ Tools run inside the live Emacs: every loop is bounded, output is capped at
                        :args (sj-agent-tools--gptel-args fn) :category "emacs")))
 #+end_src
 
+*** Claude references
+Refer to Emacs buffers from the =claude= CLI.  A file buffer is its file; an eww
+or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot under
+~sj-claude-ref-dir~, title and URL on top.  =M-x sj-claude-copy-ref= puts
+=@<path>= on the kill ring to paste into the prompt, and
+=~/.claude/file-suggestion.sh= (the =fileSuggestion= setting) calls
+~sj-claude-at-candidates~ so open buffers come first in =@= completion.
+#+begin_src emacs-lisp :tangle "post-init.el"
+  (defvar sj-claude-ref-dir (expand-file-name "~/.cache/claude-emacs-buffers/")
+    "Where non-file buffers are snapshotted for Claude to read.")
+  (defvar sj-claude-ref-modes '(eww-mode elfeed-show-mode)
+    "Non-file buffer modes that get a snapshot.")
+
+  (defun sj-claude--snapshot (buf)
+    "Write BUF's text to a file in `sj-claude-ref-dir' and return its path."
+    (with-current-buffer buf
+      (let* ((eww (derived-mode-p 'eww-mode))
+             (elfeed (derived-mode-p 'elfeed-show-mode))
+             (title (or (cond (eww (plist-get eww-data :title))
+                              (elfeed (elfeed-entry-title elfeed-show-entry)))
+                        (buffer-name)))
+             (url (cond (eww (plist-get eww-data :url))
+                        (elfeed (elfeed-entry-link elfeed-show-entry))))
+             (text (buffer-substring-no-properties (point-min) (point-max)))
+             (file (concat sj-claude-ref-dir
+                           (string-remove-suffix "-mode" (symbol-name major-mode)) "--"
+                           (truncate-string-to-width
+                            (replace-regexp-in-string "[^[:alnum:]]+" "-" (string-trim title)) 60)
+                           ".txt"))
+             (coding-system-for-write 'utf-8))
+        (make-directory sj-claude-ref-dir t)
+        (with-temp-file file (insert "# " title "\n" (or url "") "\n\n" text))
+        file)))
+
+  (defun sj-claude-buffer-ref (buf)
+    "Absolute path Claude can read for BUF, or nil if it has none."
+    (with-current-buffer buf
+      (cond (buffer-file-name)
+            ((apply #'derived-mode-p sj-claude-ref-modes) (sj-claude--snapshot buf)))))
+
+  (defun sj-claude-copy-ref ()
+    "Copy an @-reference to the current buffer, to paste into the claude CLI."
+    (interactive)
+    (let ((path (or (sj-claude-buffer-ref (current-buffer))
+                    (user-error "No file, and %s is not in `sj-claude-ref-modes'" major-mode))))
+      (when (buffer-modified-p) (message "Unsaved: Claude reads the file on disk"))
+      (kill-new (concat "@" path " "))
+      (message "Copied @%s" (abbreviate-file-name path))))
+
+  (defun sj-claude-at-candidates (root out)
+    "Write @-completion paths for every referable buffer to OUT, most recent first.
+  Paths under ROOT are relative.  Snapshots of closed buffers are deleted."
+    (let* ((root (file-name-as-directory root))
+           (paths (delq nil (mapcar #'sj-claude-buffer-ref (buffer-list)))))
+      (when (file-directory-p sj-claude-ref-dir)
+        (dolist (f (directory-files sj-claude-ref-dir t "\\.txt\\'"))
+          (unless (member f paths) (delete-file f))))
+      (with-temp-file out
+        (dolist (p paths)
+          (let ((r (file-relative-name p root)))
+            (insert (if (string-prefix-p ".." r) p r) "\n"))))))
+#+end_src
+
 ** Misc for software dev
 #+begin_src emacs-lisp :tangle "post-init.el"
   (use-package mermaid-mode :install-if (not my-phone-p))
