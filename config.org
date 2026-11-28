@@ -4463,7 +4463,8 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
                    :build (:before elpaca-build-link
                                    (lambda (e)
                                      (elpaca-with-dir e source
-                                       (unless (zerop (call-process "make" nil nil nil "all"))
+                                       ;; -B: the Makefile doesn't track libmupdf, so a MuPDF upgrade alone never relinks
+                                       (unless (zerop (call-process "make" nil nil nil "-B" "all"))
                                          (error "make all failed")))
                                      (elpaca-continue e))))
     :init
