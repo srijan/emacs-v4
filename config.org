@@ -6207,7 +6207,7 @@ generation so stale evals are dropped.
     (require 'browser-gt-url-handler) ; browser-gt-browse-url + browser-gt-url-routes
     (browser-gt-start))
   (use-package reddigg
-    :ensure (:host github :repo "thanhvg/emacs-reddigg")
+    :ensure (:host github :repo "thanhvg/emacs-reddigg" :branch "browser-gt")
     ;; :bind/:hook would defer loading and with it the browse-url handler
     ;; registered in :config below.
     :demand t
