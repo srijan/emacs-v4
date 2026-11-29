@@ -1698,6 +1698,69 @@ One alternative can be to have a separate script to copy the required passwords 
     :config (org-hide-drawers-mode 1))
 
 #+end_src
+** AI-written prose
+Text an AI wrote into my notes sits in =#+begin_ai= … =#+end_ai= blocks;
+everything outside them is mine.  Like iA Writer's authorship view, my text
+stays as is and AI text gets a tint, without iA's offset-based annotations
+that break on any edit.  The marker lines are hidden; =M-x sj-ai-block-toggle=
+turns the tint off and on in every Org buffer, and
+=M-x sj-ai-block-toggle-markers= shows or hides the marker lines.
+#+begin_src emacs-lisp :tangle "post-init.el"
+  (defface sj-ai-block
+    '((((background dark)) :foreground "#c4a7e7")
+      (t :foreground "#6b4fa0"))
+    "Face for prose inside #+begin_ai blocks, i.e. text an AI wrote.")
+
+  (defvar sj-ai-block-show t
+    "Non-nil tints AI-written blocks; toggle with `sj-ai-block-toggle'.")
+
+  (defvar sj-ai-block-hide-markers t
+    "Non-nil hides the #+begin_ai/#+end_ai lines; toggle with `sj-ai-block-toggle-markers'.")
+
+  (defun sj-ai-block--match (limit)
+    "Match the body of the next #+begin_ai block before LIMIT."
+    (let ((case-fold-search t))
+      (when (re-search-forward "^[ \t]*#\\+begin_ai[ \t]*$" limit t)
+        (let ((beg (min (1+ (match-end 0)) (point-max))))
+          (when (re-search-forward "^[ \t]*#\\+end_ai[ \t]*$" nil t)
+            (set-match-data (list beg (match-beginning 0)))
+            t)))))
+
+  (defun sj-ai-block-setup ()
+    "Tint #+begin_ai blocks with `sj-ai-block' and hide their marker lines."
+    (setq-local font-lock-multiline t)
+    (add-to-list (make-local-variable 'font-lock-extra-managed-props) 'invisible)
+    (when sj-ai-block-hide-markers (add-to-invisibility-spec 'sj-ai-block))
+    (font-lock-add-keywords
+     nil
+     '((sj-ai-block--match 0 (and sj-ai-block-show 'sj-ai-block) prepend)
+       ;; The marker line and its newline, so the block reads as plain prose.
+       ("^[ \t]*#\\+\\(?:begin\\|end\\)_ai[ \t]*\n?" 0 '(face nil invisible sj-ai-block) t))
+     'append))
+
+  (defun sj-ai-block-toggle ()
+    "Show or hide the tint on AI-written blocks in every Org buffer."
+    (interactive)
+    (setq sj-ai-block-show (not sj-ai-block-show))
+    (dolist (b (buffer-list))
+      (with-current-buffer b
+        (when (derived-mode-p 'org-mode) (font-lock-flush))))
+    (message "AI-written text %s" (if sj-ai-block-show "tinted" "untinted")))
+
+  (defun sj-ai-block-toggle-markers ()
+    "Show or hide the #+begin_ai/#+end_ai lines in every Org buffer."
+    (interactive)
+    (setq sj-ai-block-hide-markers (not sj-ai-block-hide-markers))
+    (dolist (b (buffer-list))
+      (with-current-buffer b
+        (when (derived-mode-p 'org-mode)
+          (if sj-ai-block-hide-markers
+              (add-to-invisibility-spec 'sj-ai-block)
+            (remove-from-invisibility-spec 'sj-ai-block)))))
+    (message "AI block markers %s" (if sj-ai-block-hide-markers "hidden" "shown")))
+
+  (add-hook 'org-mode-hook #'sj-ai-block-setup)
+#+end_src
 ** Project blackboard
 Per-project =.blackboard/todo.org=, the directory untracked via the global
 gitignore so attachments (=.blackboard/data/=, org-attach's default next to
