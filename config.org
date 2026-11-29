@@ -1613,6 +1613,9 @@ One alternative can be to have a separate script to copy the required passwords 
     :custom
     (nirvana-user sj/mail-personal)
     (nirvana-file (sj/sync "docs/org/nirvana.org"))
+    ;; Commit nirvana.org and its archive after each sync: the archive's
+    ;; `* Kept' holds items Nirvana's 90-day Logbook no longer has.
+    (nirvana-git-commit t)
 
     :init
     (with-eval-after-load 'org
