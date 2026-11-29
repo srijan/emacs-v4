@@ -201,7 +201,6 @@ the placeholders instead of breaking.
   (defvar sj/mail-personal "you@example.com")
   (defvar sj/mail-fastmail "you@fastmail.example")
   (defvar sj/mail-work "you@work.example")
-  (defvar sj/mindwtr-url "https://mindwtr.example.net")
   (defvar sj/miniflux-host "miniflux.example.net")
   (defvar sj/irc-server "irc.example.net")
   (defvar sj/jira-base-url "https://work.atlassian.example")
@@ -1545,11 +1544,11 @@ One alternative can be to have a separate script to copy the required passwords 
             (insert (json-serialize plist) "\n")))))
 
     (defun my/clock-area ()
-      "Mindwtr area for the entry at point, or nil when it has none.
+      "Nirvana area for the entry at point, or nil when it has none.
     The area is rendered as a `CATEGORY' property on the project heading, so
     a task inherits it from an ancestor.  `org-entry-get' can't be used here:
     it special-cases CATEGORY and falls back to the org-data category, i.e.
-    the file name (\"mindwtr\") for anything outside a project."
+    the file name (\"nirvana\") for anything outside a project."
       (org-element-lineage-map (org-element-at-point)
           (lambda (el) (car (org--property-local-values "CATEGORY" nil el)))
         '(headline inlinetask) 'with-self 'first-match))
@@ -1636,77 +1635,46 @@ One alternative can be to have a separate script to copy the required passwords 
       (org-capture nil "l"))
     (defun nirvana-open () (interactive) (find-file nirvana-file))
 
+    ;; Bound here rather than with `:bind': use-package applies `:bind' only
+    ;; after `:config' finishes, so an error there left every key unbound.
+    ;; The gtd commands are autoloaded.
+    (keymap-global-set "C-c d e" #'nirvana-engage)
+    (keymap-global-set "C-c d p" #'nirvana-projects)
+    (keymap-global-set "C-c d k" #'nirvana-clarify)
+    (keymap-global-set "C-c i"   #'org-capture-inbox)
+    (keymap-global-set "C-c J"   #'nirvana-open)
+    (keymap-global-set "C-c l"   #'org-store-link)
+    (keymap-global-set "C-c S"   #'nirvana-sync)
+
     :config
     (nirvana-auto-sync-mode 1)
-    (require 'nirvana-gtd)
+    (require 'nirvana-gtd))
 
-    :bind
-    (("C-c d e" . nirvana-engage)
-     ("C-c d p" . nirvana-projects)
-     ("C-c d k" . nirvana-clarify)
-     ("C-c i"   . org-capture-inbox)
-     ("C-c J"   . nirvana-open)
-     ("C-c l"   . org-store-link)
-     ("C-c S"   . nirvana-sync)))
-
-  ;; Disabled while trying Nirvana (2026-11-19); mindwtr.org is kept as history.
-  (use-package mindwtr
-    :disabled t
-    :ensure (:host github :repo "srijan/mindwtr-emacs")
-    :after org
-    :mode ("/mindwtr\\.org\\'" . mindwtr-mode)
-    :commands (mindwtr-capture-template)
-    
-    :custom
-    (mindwtr-server-url sj/mindwtr-url)
-    (mindwtr-sync-interval 600)        ; periodic sync; nil to disable
-    (mindwtr-sync-idle-debounce 5)     ; debounce after save
-
-    :init
-    (setq mindwtr-file (sj/sync "docs/org/mindwtr.org"))
+  ;; Phone: no nirvana package (private repo), but nirvana.org arrives over
+  ;; Syncthing.  Capture appends plain INBOX headings to its Inbox; the
+  ;; laptop's next sync gives them an NV_ID and sends them to Nirvana.
+  (when my-phone-p
     (with-eval-after-load 'org
-      (add-to-list 'org-agenda-files mindwtr-file)
-      (add-to-list 'org-agenda-files (sj/sync "docs/org/misc.org"))
-      )
+      (add-to-list 'org-agenda-files (sj/sync "docs/org/nirvana.org"))
+      (add-to-list 'org-agenda-files (sj/sync "docs/org/misc.org")))
     (with-eval-after-load 'org-capture
       (add-to-list 'org-capture-templates
-                   `("i" "Mindwtr inbox" entry
-                     (file+headline mindwtr-file "Inbox")
-                     (function mindwtr-capture-template)))
+                   `("i" "Nirvana inbox" entry
+                     (file+headline ,(sj/sync "docs/org/nirvana.org") "Inbox")
+                     "* INBOX %?\n"))
       (add-to-list 'org-capture-templates
-                   `("l" "Mindwtr inbox w/ link" entry
-                     (file+headline mindwtr-file "Inbox")
-                     (function my/mindwtr-capture-template-with-link)))
-      )
-
-    (defun my/mindwtr-capture-template-with-link ()
-      "Like `mindwtr-capture-template' but with the stored link appended.
-  For mail, `%a' expands to sender, date, subject, msgid and links -- see
-  `my/org-store-link-mail-annotation'.  Nothing here is mail-specific, so
-  this works as a general capture template."
-      (concat (mindwtr-capture-template) "%a\n%i\n"))
-
+                   `("l" "Nirvana inbox w/ link" entry
+                     (file+headline ,(sj/sync "docs/org/nirvana.org") "Inbox")
+                     "* INBOX %?\n%a\n%i\n")))
     (defun org-capture-inbox () (interactive) (org-capture nil "i"))
     (defun org-capture-mail ()
       (interactive)
       (call-interactively 'org-store-link)
       (org-capture nil "l"))
-    (defun mindwtr-open () (interactive) (find-file mindwtr-file))
-    
-    :config
-
-    ;; Phone: no save-debounce/periodic/focus sync; `C-c S' still syncs by hand.
-    (mindwtr-auto-sync-mode (if my-phone-p -1 1))
-    (mindwtr-agenda-setup)
-
-    :bind
-    (("C-c d e" . mindwtr-engage)
-     ("C-c d p" . mindwtr-projects)
-     ("C-c d k" . mindwtr-clarify)
-     ("C-c i"   . org-capture-inbox)
-     ("C-c J"   . mindwtr-open)
-     ("C-c l"   . org-store-link)
-     ("C-c S"   . mindwtr-sync)))
+    (defun nirvana-open () (interactive) (find-file (sj/sync "docs/org/nirvana.org")))
+    (keymap-global-set "C-c i" #'org-capture-inbox)
+    (keymap-global-set "C-c J" #'nirvana-open)
+    (keymap-global-set "C-c l" #'org-store-link))
 
   (use-package org-protocol
     :ensure nil
@@ -1825,8 +1793,10 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
   (defun my/project-blackboard-refile (&optional root)
     "Move the org entry at point to the top of a project's blackboard.
   Prompts for the project unless ROOT is given.  The entry becomes a
-  top-level TODO (DONE stays DONE); a mindwtr MW_ID becomes its ID and
-  MW_CREATED its CREATED, every other MW_ property is dropped."
+  top-level TODO (DONE stays DONE).  A Nirvana NV_ID (or a legacy mindwtr
+  MW_ID) becomes its ID and MW_CREATED its CREATED; every other NV_ and
+  MW_ property is dropped.  Cutting it out of nirvana.org trashes it in
+  Nirvana on the next sync."
     (interactive)
     (unless (derived-mode-p 'org-mode) (user-error "Not in an org buffer"))
     (org-back-to-heading t)
@@ -1847,13 +1817,13 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
         (org-back-to-heading t)
         (org-edit-headline title)
         (org-todo (if done "DONE" "TODO"))
-        (when-let* ((id (org-entry-get nil "MW_ID")))
+        (when-let* ((id (or (org-entry-get nil "NV_ID") (org-entry-get nil "MW_ID"))))
           (org-entry-put nil "ID" id))
         (org-entry-put nil "CREATED"
                        (or (org-entry-get nil "MW_CREATED")
                            (format-time-string "[%Y-%m-%d %a %H:%M]")))
         (dolist (prop (org-entry-properties nil 'standard))
-          (when (string-prefix-p "MW_" (car prop))
+          (when (string-match-p "\\`\\(?:MW\\|NV\\)_" (car prop))
             (org-entry-delete nil (car prop))))
         (org-id-get-create)
         (save-buffer)
@@ -2031,7 +2001,7 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
         existing)
        (existing
         (when (called-interactively-p 'any)
-          (message "Mindwtr task exists: %s" (plist-get ev :title)))
+          (message "Nirvana task exists: %s" (plist-get ev :title)))
         existing)
        (t
         (let* ((start (plist-get ev :start))
@@ -2119,10 +2089,10 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
     (let ((use-dialog-box (display-graphic-p)))
       (y-or-n-p prompt)))
 
-  (defun sj-dashboard-visit-mindwtr ()
-    "Visit mindwtr.org in the sync folder."
+  (defun sj-dashboard-visit-nirvana ()
+    "Visit nirvana.org in the sync folder."
     (interactive)
-    (find-file (sj/sync "docs/org/mindwtr.org")))
+    (find-file (sj/sync "docs/org/nirvana.org")))
 
   (defun sj-dashboard-tangle ()
     "Tangle config.org into its .el files."
@@ -2171,8 +2141,7 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
   (defvar org-agenda-window-setup)
   (defvar org-agenda-sticky)
   (defvar org-agenda-buffer-name)
-  (defvar mindwtr-agenda-prefix-width)
-  (defvar mindwtr-agenda-prefix-ellipsis)
+  (defvar nirvana-gtd-prefix-width)
 
   (defun sj-home-visit (file pos)
     "Visit FILE at POS and unfold the entry there.  Target of the row links."
@@ -2232,37 +2201,39 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
     (set-text-properties beg end nil))
 
   (defun sj-home--inbox-line ()
-    "Return \"Inbox: N\", linked to the Inbox heading of the Mindwtr file."
-    (with-current-buffer (find-file-noselect mindwtr-file)
-      (org-with-wide-buffer
-       (org-link-make-string
-        (format "elisp:(sj-home-visit %S %d)" mindwtr-file
-                (org-find-exact-headline-in-buffer "Inbox" nil t))
-        (format "Inbox: %d" (count-matches "^\\*+ INBOX " (point-min)))))))
+    "Return \"Inbox: N\", linked to the Inbox heading of the Nirvana file."
+    (let ((file (sj/sync "docs/org/nirvana.org")))
+      (with-current-buffer (find-file-noselect file)
+        (org-with-wide-buffer
+         (org-link-make-string
+          (format "elisp:(sj-home-visit %S %d)" file
+                  (org-find-exact-headline-in-buffer "Inbox" nil t))
+          (format "Inbox: %d" (count-matches "^\\*+ INBOX " (point-min))))))))
 
   (defun org-dblock-write:sj-agenda (_params)
-    "Insert the Inbox count and the head of the Mindwtr Engage view.
-  The rows are the Today and Today\\='s Focus blocks of
-  `mindwtr-agenda--engage-spec\\=' itself, merged into one list, so they cannot
-  drift from what `mindwtr-engage\\=' shows.  The project column is dropped (a
-  zero-width prefix); the scheduling column and the agenda faces stay.  The
-  build goes to a scratch buffer, because `org-agenda-quit\\=' kills the buffer
-  it built in -- which otherwise takes the user\\='s own `*Org Agenda*\\=' with it."
-    (require 'mindwtr-agenda)
-    (insert (sj-home--inbox-line) "\nFocus:\n")
-    (let ((beg (point)))
-      (pcase-let ((`(,key ,desc ,blocks) (mindwtr-agenda--engage-spec)))
-        (insert (save-window-excursion
-                  (let ((org-agenda-window-setup 'current-window)
-                        (org-agenda-sticky nil)
-                        (org-agenda-buffer-name " *sj-agenda*")
-                        (mindwtr-agenda-prefix-width 0)
-                        (mindwtr-agenda-prefix-ellipsis ""))
-                    (mindwtr-agenda--open (list key desc (seq-take blocks 2)))
-                    (sj-home--linkify-rows)
-                    (prog1 (buffer-substring (point-min) (point-max))
-                      (org-agenda-quit))))))
-      (sj-home--faces-to-overlays beg (point))))
+    "Insert the Inbox count and the head of the Nirvana Engage view.
+  The rows are the Today and Focus blocks of `nirvana-gtd-engage-spec\\=' itself,
+  merged into one list, so they cannot drift from what `nirvana-engage\\=' shows.
+  The project column is dropped (a zero-width prefix); the scheduling column
+  and the agenda faces stay.  The build goes to a scratch buffer, because
+  `org-agenda-quit\\=' kills the buffer it built in -- which otherwise takes the
+  user\\='s own `*Org Agenda*\\=' with it.  Where nirvana-emacs is not installed
+  (the phone: it is a private repo) only the Inbox count is shown."
+    (insert (sj-home--inbox-line) "\n")
+    (when (require 'nirvana-gtd nil t)
+      (insert "Focus:\n")
+      (let ((beg (point)))
+        (pcase-let ((`(,key ,desc ,blocks . ,rest) (nirvana-gtd-engage-spec)))
+          (insert (save-window-excursion
+                    (let ((org-agenda-window-setup 'current-window)
+                          (org-agenda-sticky nil)
+                          (org-agenda-buffer-name " *sj-agenda*")
+                          (nirvana-gtd-prefix-width 0))
+                      (nirvana-gtd-open `(,key ,desc ,(seq-take blocks 2) ,@rest))
+                      (sj-home--linkify-rows)
+                      (prog1 (buffer-substring (point-min) (point-max))
+                        (org-agenda-quit))))))
+        (sj-home--faces-to-overlays beg (point)))))
 
   (defun org-dblock-write:sj-herdr (_params)
     "Insert one line per herdr pane that has an agent in it.
@@ -2406,7 +2377,7 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
         (pop-to-buffer-same-window buf))
       buf))
 
-  ;; `C-c J' visits the mindwtr file itself; lowercase opens the dashboard.
+  ;; `C-c J' visits the nirvana file itself; lowercase opens the dashboard.
   (keymap-global-set "C-c j" #'sj-home)
 
   ;; `initial-buffer-choice' must return a buffer and must not error, so it is
@@ -4264,7 +4235,7 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
     (defun my/notmuch-capture-annotation ()
       "Describe the mail message at point, or \"\" outside notmuch.
   Prose first, then the machine-readable msgid, then the links -- so the
-  useful part is legible at a glance in Orgzly, Orgro and the mindwtr app,
+  useful part is legible at a glance in Orgzly, Orgro and the Nirvana app,
   none of which can follow the `notmuch:' link.
 
   The `rfc822msgid:' line is the fallback for those readers: the entire
