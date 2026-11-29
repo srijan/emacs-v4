@@ -4451,28 +4451,30 @@ or elfeed entry buffer (~sj-claude-ref-modes~) is written to a text snapshot und
 #+end_src
 ** Document Reader
 #+begin_src emacs-lisp :tangle "post-init.el"
-  (use-package reader
+  (use-package emureader
     :install-if (not my-phone-p)
-    :ensure (:host codeberg :repo "divyaranjan/emacs-reader"
-                   :files ("*.el" "render-core.*")
+    :ensure (:host codeberg :repo "MonadicSheep/emureader"
+                   :files ("*.el" "emureader-dyn.*")
                    :build (:before elpaca-build-link
                                    (lambda (e)
                                      (elpaca-with-dir e source
-                                       ;; -B: the Makefile doesn't track libmupdf, so a MuPDF upgrade alone never relinks
-                                       (unless (zerop (call-process "make" nil nil nil "-B" "all"))
-                                         (error "make all failed")))
+                                       ;; -B: the Makefile doesn't track libmupdf, so a MuPDF upgrade alone never relinks.
+                                       ;; `module' builds only the dylib; `all' would also write
+                                       ;; emureader-autoloads.el and .elc files into the source tree.
+                                       (unless (zerop (call-process "make" nil nil nil "-B" "module"))
+                                         (error "make module failed")))
                                      (elpaca-continue e))))
     :init
     ;; MuPDF has no stable ABI: a module built against an older libmupdf
     ;; segfaults Emacs on the first document it opens.
-    (let ((mod (expand-file-name "emacs-reader/render-core.dylib"
-                                 elpaca-sources-directory)))
+    (let ((mod (expand-file-name (concat "emureader/emureader-dyn" module-file-suffix)
+                                 elpaca-builds-directory)))
       (when (and (file-exists-p mod)
                  (file-newer-than-file-p
                   "/opt/homebrew/opt/mupdf/lib/libmupdf.dylib" mod))
         (display-warning
-         'reader
-         "MuPDF was upgraded after render-core was built; opening a document will crash Emacs.  Run M-x elpaca-rebuild RET reader first."
+         'emureader
+         "MuPDF was upgraded after emureader-dyn was built; opening a document will crash Emacs.  Run M-x elpaca-rebuild RET emureader first."
          :error))))
 #+end_src
 ** Social and Browser
