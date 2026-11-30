@@ -6197,13 +6197,28 @@ generation so stale evals are dropped.
     :install-if (not my-phone-p)
     :ensure (:host codeberg :repo "martianh/mastodon.el" :branch "develop")
     :demand t
+    ;; `:custom' runs before the package loads.  `mastodon-tl--symbols'
+    ;; picks nerd icons or emoji from `mastodon-tl-use-nerd-icons' at load
+    ;; time, so setting that flag in `:config' had no effect.
+    :custom
+    (mastodon-instance-url "https://indieweb.social")
+    (mastodon-active-user "srijan")
+    (mastodon-auth-use-auth-source t)
+    (mastodon-tl-use-nerd-icons t)
+    ;; Avatars and media.
+    (mastodon-tl--show-avatars t)
+    (mastodon-media--avatar-height 28)
+    (mastodon-media--preview-max-height 320)
+    (mastodon-media--enable-image-caching t)
+    ;; Notifications: "A, B and 3 others boosted" instead of one line each.
+    (mastodon-group-notifications t)
+    (mastodon-images-in-notifs t)
+    ;; Show the toot being replied to above the compose area.
+    (mastodon-toot-display-orig-in-reply-buffer t)
     :config
-    (setopt mastodon-instance-url "https://indieweb.social"
-            mastodon-active-user "srijan"
-            mastodon-tl--highlight-current-toot t
-            mastodon-auth-use-auth-source t
-            mastodon-tl-use-nerd-icons t)
     (require 'mastodon-inspect)
+    ;; Look: card layout, faces, thread indentation (srijan-lisp/).
+    (require 'sj-mastodon-rice)
 
     ;; Fediverse URLs span arbitrary domains, so a predicate matcher is
     ;; needed instead of regexes.  On lookup failure mastodon.el calls
