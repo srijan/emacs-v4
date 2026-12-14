@@ -462,7 +462,7 @@ the placeholders instead of breaking.
 *** Non-Android
 #+begin_src emacs-lisp :tangle "post-init.el"
   (when (not my-phone-p)
-    (scroll-bar-mode 1)
+    (scroll-bar-mode -1)
     (display-time-mode -1)
     (use-package ef-themes
       :if (display-graphic-p)
@@ -514,6 +514,10 @@ themes declare =:background-mode= in their theme properties.
 
     ;; Enable rendering SF symbols on macOS.
     (set-fontset-font t nil "SF Pro Display" nil 'append)
+    ;; Aporetic has no Nerd Font glyphs; raw ones (sleek-modeline, nerd
+    ;; strings outside nerd-icons' own face) fall back to the symbols font.
+    (dolist (range '((#xe000 . #xf8ff) (#xf0000 . #xfffff)))
+      (set-fontset-font t range "Symbols Nerd Font Mono"))
 
     (use-package modus-themes
       :ensure t
@@ -545,7 +549,13 @@ themes declare =:background-mode= in their theme properties.
       (defun my/custom-faces (&rest _)
         (custom-set-faces
          '(region ((t :extend nil))))
-        (set-face-attribute 'default nil :family "JetBrainsMono Nerd Font" :height sj-font-height)
+        ;; Aporetic: Prot's matched pair for ef/modus themes.  The mono has
+        ;; no `liga'/`calt' tables, so no ligatures.
+        (set-face-attribute 'default nil :family "Aporetic Sans Mono" :height sj-font-height)
+        (set-face-attribute 'fixed-pitch nil :family "Aporetic Sans Mono")
+        ;; ef-themes-variable-pitch-ui and the headings use this; it was
+        ;; unset and fell back to a generic "Sans Serif".
+        (set-face-attribute 'variable-pitch nil :family "Aporetic Sans")
         )
       (add-hook 'modus-themes-after-load-theme-hook #'my/custom-faces)
 
@@ -749,6 +759,53 @@ from the Phone block via =material-pbm-icons= (see below). Design:
 
   (provide 'android-support)
   ;;; android-support.el ends here
+#+end_src
+*** Padding, pulses and icons
+#+begin_src emacs-lisp :tangle "post-init.el"
+  ;; Space around windows, mode line and tab bar.  The package's default
+  ;; widths, except tab-bar tabs: 1px of padding instead of 4, for a
+  ;; lower tab bar.
+  (use-package spacious-padding
+    :install-if (not my-phone-p)
+    :hook ((elpaca-after-init . spacious-padding-mode)
+           (spacious-padding-mode . sj-sleek-modeline-reapply-faces))
+    :preface
+    (defun sj-sleek-modeline-reapply-faces ()
+      "Put sleek-modeline's colours back on the mode line.
+Turning spacious-padding on reapplies the theme's mode-line faces, which
+drops the darkened background sleek-modeline sets with
+`set-face-attribute'.  sleek-modeline redoes it after a theme change,
+but not after this."
+      (when (bound-and-true-p sleek-modeline-mode)
+        (sleek-modeline--update-faces)))
+    :custom
+    (spacious-padding-widths
+     '( :internal-border-width 15
+        :header-line-width 4
+        :mode-line-width 6
+        :custom-button-width 3
+        :tab-width 4
+        :tab-bar-width 1
+        :right-divider-width 30
+        :scroll-bar-width 8
+        :fringe-width 8)))
+
+  ;; Flash the line point lands on after big jumps (window, tab, recenter).
+  (use-package pulsar
+    :install-if (not my-phone-p)
+    :hook (elpaca-after-init . pulsar-global-mode))
+
+  ;; Icons next to completion candidates (files, buffers, commands...).
+  (use-package nerd-icons-completion
+    :install-if (not my-phone-p)
+    :hook (marginalia-mode . nerd-icons-completion-marginalia-setup))
+
+  ;; Icons in the corfu popup, by completion kind.
+  (use-package nerd-icons-corfu
+    :install-if (not my-phone-p)
+    :after corfu
+    :config
+    (add-to-list 'corfu-margin-formatters #'nerd-icons-corfu-formatter))
 #+end_src
 *** Generic
 #+begin_src emacs-lisp :tangle "post-init.el"
@@ -1212,7 +1269,112 @@ I'm using tool-bar+ to be able to enable the tool-bar for certain modes/buffers.
     :install-if (not my-phone-p)
     :demand t
     :ensure (:host github :repo "MArpogaus/modern-tab")
+    :custom
+    ;; The default minus the menu button (`≡'), which repeats the macOS
+    ;; menu bar.  Close buttons stay, for the mouse.
+    (modern-tab-bar-format
+     '(tab-bar-format-tabs-groups
+       modern-tab-bar-format-new-button
+       tab-bar-format-align-right
+       tab-bar-format-global
+       modern-tab-bar--wide-spacer))
+    ;; The first-choice glyphs are Nerd Font icons; Aporetic lacks them and
+    ;; the Symbols Nerd Font fallback draws them a size too big.  These
+    ;; come from the text font.
+    (modern-tab-bar-close-glyphs '(" × " " x "))
+    (modern-tab-bar-new-glyphs '(" + "))
+    ;; No `▸' on the current tab: the icon below takes this slot on every
+    ;; tab, and the background already says which tab is current.
+    (modern-tab-bar-current-glyphs '("  "))
     :config
+    (require 'color)
+    ;; Tabs as in VS Code.  modern-tab paints every tab with `tab-bar-tab'
+    ;; and marks the current one by weight alone.  Here only the current
+    ;; tab keeps the buffer's background; the others take the bar's, with
+    ;; a dimmed name and icon, and a short 1px line between two of them
+    ;; and after the last.  No line touches the current tab, so it stays
+    ;; joined to the buffer below.
+    (defun sj-tab-bar--mid (bg &optional w)
+      "Return BG moved W of the way to dimmed text; W defaults to 0.5."
+      (let ((w (or w 0.5)))
+        (apply #'color-rgb-to-hex
+               (append (cl-mapcar (lambda (a b) (+ (* a (- 1 w)) (* b w)))
+                                  (color-name-to-rgb bg)
+                                  (color-name-to-rgb (face-foreground 'shadow nil t)))
+                       '(2)))))
+
+    (defun sj-tab-bar--divider (bg visible)
+      "Return a 1px rule between dimmed text and BG, or in BG unless VISIBLE.
+Every tab after the first has one before it, and the last one after it,
+seen or not, so moving the current tab moves nothing.  It has no box,
+so it is shorter than a padded tab."
+      (propertize " " 'display '(space :width (1))
+                  'face `(:background ,(if visible (sj-tab-bar--mid bg) bg))))
+
+    (defun sj-tab-bar--icon (tab)
+      "Return the nerd-icons icon for the buffer TAB shows, or two spaces."
+      (let ((buf (if (eq (car tab) 'current-tab)
+                     (window-buffer (or (minibuffer-selected-window)
+                                        (selected-window)))
+                   ;; Tabs named after their buffer, the default naming.
+                   (get-buffer (alist-get 'name tab)))))
+        (or (and buf
+                 (let ((icon (ignore-errors
+                               (with-current-buffer buf
+                                 ;; Scratch is VS Code's Untitled: Seti's
+                                 ;; plain-file lines, not the mode's icon.
+                                 (if (string-prefix-p "*scratch" (buffer-name))
+                                     (nerd-icons-sucicon "nf-seti-default")
+                                   (nerd-icons-icon-for-buffer))))))
+                   ;; A space before, and a gap after a little wider
+                   ;; than a space: the icon is drawn wider than a cell.
+                   (and (stringp icon)
+                        (concat " " icon
+                                (propertize " " 'display '(space :width 1.5))))))
+            "   ")))
+
+    (define-advice modern-tab-bar-name-format (:around (fn tab index) sj-vscode)
+      "Give TAB an icon; dim it unless selected; add dividers.
+INDEX counts from 1."
+      ;; The entry starts with the two-column current-tab slot, two spaces
+      ;; on every tab given `modern-tab-bar-current-glyphs' above.
+      (let* ((entry (funcall fn tab index))
+             (icon (copy-sequence (sj-tab-bar--icon tab)))
+             (name (progn
+                     ;; Wear the tab's face (background, box, weight)
+                     ;; behind the icon's own font and colour.
+                     (add-face-text-property
+                      0 (length icon) (get-text-property 0 'face entry) t icon)
+                     (concat icon (substring entry 2)))))
+        (let* ((bg (face-background 'tab-bar nil t))
+               (selected (eq (car tab) 'current-tab))
+               ;; spacious-padding pads tabs with a box in the current
+               ;; tab's colour; repaint it, or it frames the dimmed tab.
+               (box (face-attribute 'tab-bar-tab :box nil t))
+               (last (length (funcall tab-bar-tabs-function))))
+          (unless selected
+            (add-face-text-property
+             0 (length name)
+             `(:background ,bg :foreground ,(face-foreground 'shadow nil t)
+               ,@(when (consp box)
+                   `(:box (:line-width ,(plist-get box :line-width) :color ,bg))))
+             nil name)
+            ;; Lighten the whole tab under the pointer, close button and
+            ;; padding included.  One `mouse-face' value over the whole
+            ;; entry, so Emacs highlights it as one run.
+            (let ((lit (sj-tab-bar--mid bg 0.12))
+                  (pad (if (consp box) (plist-get box :line-width) 0)))
+              (put-text-property
+               0 (length name) 'mouse-face
+               `(:background ,lit
+                 :box (:line-width ,(if (consp pad) (cdr pad) pad) :color ,lit))
+               name)))
+          ;; Every line shows, the current tab's too.  To hide the ones
+          ;; touching it, pass (not (or selected (= index (+ 2
+          ;; (tab-bar--current-tab-index))))) and (not selected) instead of t.
+          (concat (if (= index 1) "" (sj-tab-bar--divider bg t))
+                  name
+                  (if (= index last) (sj-tab-bar--divider bg t) "")))))
     (modern-tab-bar-mode 1))
 
 #+end_src
@@ -1233,7 +1395,7 @@ I'm using tool-bar+ to be able to enable the tool-bar for certain modes/buffers.
     (setq dirvish-mode-line-format
           '(:left (sort symlink) :right (omit yank index)))
     (setq dirvish-attributes
-          '(all-the-icons file-time file-size collapse subtree-state vc-state git-msg))
+          '(nerd-icons file-time file-size collapse subtree-state vc-state git-msg))
     (setq delete-by-moving-to-trash t)
     (setq dired-listing-switches
           "-l --almost-all --human-readable --group-directories-first --no-group")
@@ -2959,7 +3121,6 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
     (org-display-inline-images)
     (setq header-line-format " ")
     (mode-line-invisible-mode 1)
-    (scroll-bar-mode -1)
     ;; Center the presentation and wrap lines
     (visual-fill-column-mode 1)
     (visual-line-mode 1))
@@ -2969,7 +3130,6 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
     (org-remove-inline-images)
     (setq header-line-format nil)
     (mode-line-invisible-mode -1)
-    (scroll-bar-mode 1)
     ;; Stop centering the document
     (visual-fill-column-mode 0)
     (visual-line-mode 0))
