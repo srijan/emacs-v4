@@ -1821,7 +1821,14 @@ One alternative can be to have a separate script to copy the required passwords 
     (keymap-global-set "C-c S"   #'nirvana-sync)
 
     :config
-    (nirvana-auto-sync-mode 1)
+    ;; Auto-sync reads the password through auth-source, which decrypts
+    ;; ~/.authinfo.gpg; at startup that GPG prompt froze Emacs.  Turn it on
+    ;; only after the first manual sync (C-c S), when the password is cached.
+    (defun sj-nirvana-enable-auto-sync (&rest _)
+      "Turn on `nirvana-auto-sync-mode' after the first interactive sync."
+      (unless nirvana-auto-sync-mode
+        (nirvana-auto-sync-mode 1)))
+    (advice-add 'nirvana-sync :after #'sj-nirvana-enable-auto-sync)
     (require 'nirvana-gtd))
 
   ;; Phone: no nirvana package (private repo), but nirvana.org arrives over
