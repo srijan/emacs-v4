@@ -6225,9 +6225,25 @@ generation so stale evals are dropped.
     ;; needed instead of regexes.  On lookup failure mastodon.el calls
     ;; `browse-url' itself, which would recurse into the dispatcher and
     ;; match this handler again; bind it to the default handler instead.
+    ;; `mastodon--fedi-url-p' guesses from the path alone, on any host.
+    ;; Two of its shapes catch ordinary sites: a one-word path
+    ;; ("^/[[:alpha:]_]+$": danluu.com/zitron, thoughtworks.com/radar,
+    ;; x.com/settings) and Misskey's /notes/ID, which blogs use with
+    ;; numeric IDs (adactio.com/notes/22773; Misskey IDs have letters).
+    ;; In the visit log no real fediverse link needed either shape.  X
+    ;; links belong to chirp or the default handler.
+    (defun sj-mastodon-url-p (url)
+      "Return non-nil if URL should open in mastodon.el."
+      (let ((path (string-trim-right
+                   (or (car (url-path-and-query (url-generic-parse-url url))) "")
+                   "/")))
+        (and (not (string-match-p sj-x-url-regexp url))
+             (not (string-match-p (rx bos "/" (+ (any alpha "_")) eos) path))
+             (not (string-match-p (rx bos "/notes/" (+ digit) eos) path))
+             (mastodon--fedi-url-p url))))
     (sj-browse-url-set-handler
      'mastodon
-     #'mastodon--fedi-url-p
+     #'sj-mastodon-url-p
      (lambda (url &rest _)
        (let ((browse-url-browser-function sj-browse-url-default-handler))
          (mastodon-url-lookup url))))
@@ -6240,6 +6256,42 @@ generation so stale evals are dropped.
       (let ((browse-url-browser-function browse-url-secondary-browser-function))
         (apply fn args)))
     )
+#+end_src
+*** X (Chirp)
+=M-x chirp= imports the browser's X session on first run (=C-u M-x
+chirp-login= to pick the browser); =x= or =?= in a Chirp buffer shows the
+actions menu.
+#+begin_src emacs-lisp :tangle "post-init.el"
+  ;; Also read by the Mastodon handler above, at call time.
+  (defconst sj-x-url-regexp
+    (rx line-start "https://" (zero-or-one "www.")
+        (or "x.com" "twitter.com" "fixupx.com" "fxtwitter.com"
+            "vxtwitter.com" "fixvx.com" "twittpr.com")
+        (or "/" "?" "#" line-end))
+    "URLs on X and its link-proxy hosts.")
+
+  (use-package chirp
+    :install-if (not my-phone-p)
+    :ensure (:host github :repo "LuciusChen/chirp")
+    :init
+    ;; The host check keeps other URLs from loading chirp just to be
+    ;; rejected by the autoloaded `chirp-url-target'.  X paths chirp cannot
+    ;; open (settings, compose, ...) return nil and fall through to the
+    ;; default handler.
+    (sj-browse-url-set-handler
+     'x
+     (lambda (url)
+       (and (string-match-p sj-x-url-regexp url)
+            (chirp-url-target url)))
+     #'chirp-open-url)
+    :config
+    ;; `o' skips chirp by dropping it from `browse-url-handlers', but the
+    ;; dispatcher above sits in `browse-url-browser-function' and would
+    ;; send the link straight back.  Use the external browser instead.
+    (define-advice chirp-browse-externally (:around (fn &rest args) sj-external)
+      "Open the URL in `browse-url-secondary-browser-function'."
+      (let ((browse-url-browser-function browse-url-secondary-browser-function))
+        (apply fn args))))
 #+end_src
 *** Reddit
 #+begin_src emacs-lisp :tangle "post-init.el"
