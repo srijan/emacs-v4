@@ -2099,8 +2099,8 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
     (setq khalel-import-org-file (sj/sync "docs/org/calendar.org"))
     (setq khalel-import-org-file-confirm-overwrite nil)
     (add-to-list 'org-agenda-files khalel-import-org-file)
-    (setq khalel-import-start-date "-3d")
-    (setq khalel-import-end-date "+3d")
+    (setq khalel-import-start-date "-7d")
+    (setq khalel-import-end-date "+14d")
     (setq khalel-vdirsyncer-command "vdirsyncer")
     (setq khalel-vdirsyncer-extra-options "-verror")
     (setq khalel-import-format
@@ -2122,6 +2122,30 @@ The agent-side protocol lives in =~/.claude/CLAUDE.md=.
            "/any changes to this document will be lost on the next import/!\n\n"
            "You can use [[elisp:(khalel-run-vdirsyncer)][khalel-run-vdirsyncer]] to synchronize with remote calendars.\n\n"
            "Consider adding this file to your list of agenda files so that events show up there.\n\n")))
+
+  (defun sj-calendar--hide-declined (&rest _)
+    "Make the timestamps of declined events in the khalel file inactive.
+  A declined event's heading ends in khal's declined mark (✗); its
+  \"- When:\" stamps become [..], so no agenda shows it, while the entry
+  stays in the file."
+    (let ((file khalel-import-org-file) (n 0))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (goto-char (point-min))
+        (while (re-search-forward "^\\* Calendar: .*✗[ \t]*$" nil t)
+          (let ((end (save-excursion
+                       (if (re-search-forward "^\\* " nil t) (match-beginning 0) (point-max)))))
+            (when (re-search-forward "^- When: <\\([^>]*\\)>--<\\([^>]*\\)>" end t)
+              (replace-match "- When: [\\1]--[\\2]" t)
+              (setq n (1+ n)))
+            (goto-char end)))
+        (when (> n 0)
+          (write-region nil nil file nil 'silent)))
+      (when-let* ((buf (and (> n 0) (find-buffer-visiting file))))
+        (with-current-buffer buf (revert-buffer :ignore-auto :noconfirm)))
+      (when (> n 0) (message "Hid %d declined event%s from the agenda" n (if (= n 1) "" "s")))))
+
+  (advice-add 'khalel-import-events :after #'sj-calendar--hide-declined)
 
   (defun sj-calendar--html-to-text (s)
     "Return S as plain text when it looks like HTML, using pandoc."
