@@ -795,8 +795,15 @@ the last-pixel face only on dividers at least 3px wide."
       (let ((line (face-foreground 'shadow nil t)))
         (set-face-attribute 'window-divider-last-pixel nil
                             :foreground line :background line)))
+    (defun sj-header-line-blend (&rest _)
+      "Give the header line (breadcrumb's) the buffer's background.
+The theme's lighter header line reads as a second mode line."
+      (let ((bg (face-background 'default nil t)))
+        (set-face-attribute 'header-line nil :background bg
+                            :box `(:line-width 6 :color ,bg))))
     :config
     (advice-add 'spacious-padding-set-faces :after #'sj-window-divider-hairline)
+    (advice-add 'spacious-padding-set-faces :after #'sj-header-line-blend)
     ;; spacious-padding sets only the side-by-side divider; give stacked
     ;; windows one too, on this frame and on frames made later.
     (add-to-list 'default-frame-alist '(bottom-divider-width . 3))
@@ -813,6 +820,20 @@ the last-pixel face only on dividers at least 3px wide."
         :right-divider-width 3
         :scroll-bar-width 8
         :fringe-width 8)))
+
+  ;; Project › file › outline path (or enclosing defun) in each file
+  ;; buffer's header line.  Indented two columns to line up with the
+  ;; mode line's text instead of the fringe.
+  (use-package breadcrumb
+    :install-if (not my-phone-p)
+    :hook (elpaca-after-init . breadcrumb-mode)
+    :custom
+    (breadcrumb-imenu-crumb-separator " › ")
+    :config
+    (defun sj-breadcrumb-indent (s)
+      "Indent the breadcrumb string S by two columns."
+      (and s (concat "  " s)))
+    (advice-add 'breadcrumb--header-line :filter-return #'sj-breadcrumb-indent))
 
   ;; Flash the line point lands on after big jumps (window, tab, recenter).
   (use-package pulsar
@@ -1264,6 +1285,23 @@ I'm using tool-bar+ to be able to enable the tool-bar for certain modes/buffers.
      :side 'right
      :priority 10
      :separator t)
+    ;; Tell the selected window apart: a 1px line in the cursor colour
+    ;; over its mode line, and inactive mode lines in the buffer's
+    ;; background (sleek-modeline darkens both nearly alike).
+    ;; `sleek-modeline-hide-inactive' would blend them too, but blanks
+    ;; their segments.
+    (defun sj-mode-line-accent (&rest _)
+      "Mark the active window's mode line; blend inactive ones into the buffer."
+      (let ((bg (face-background 'default nil t))
+            (box (face-attribute 'mode-line-inactive :box nil t)))
+        (set-face-attribute 'mode-line-inactive nil
+                            :background bg
+                            :box (if (consp box)
+                                     (plist-put (copy-sequence box) :color bg)
+                                   box))
+        (set-face-attribute 'mode-line-active nil
+                            :overline (face-background 'cursor nil t))))
+    (advice-add 'sleek-modeline--update-faces :after #'sj-mode-line-accent)
     (sleek-modeline-mode 1))
 
   (use-package all-the-icons :install-if (not my-phone-p) :demand t)
