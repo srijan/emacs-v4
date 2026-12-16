@@ -840,11 +840,6 @@ The theme's lighter header line reads as a second mode line."
       (and s (concat "  " s)))
     (advice-add 'breadcrumb--header-line :filter-return #'sj-breadcrumb-indent))
 
-  ;; Flash the line point lands on after big jumps (window, tab, recenter).
-  (use-package pulsar
-    :install-if (not my-phone-p)
-    :hook (elpaca-after-init . pulsar-global-mode))
-
   ;; Icons next to completion candidates (files, buffers, commands...).
   (use-package nerd-icons-completion
     :install-if (not my-phone-p)
