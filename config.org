@@ -579,6 +579,11 @@ themes declare =:background-mode= in their theme properties.
     (setopt ns-use-srgb-colorspace nil)
     (add-to-list 'default-frame-alist '(ns-transparent-titlebar . t))
     (add-to-list 'default-frame-alist '(ns-appearance . dark))
+    ;; No title bar, rounded corners kept (emacs-plus).  The tab bar then
+    ;; touches the top edge; `sj-tab-bar-strip' in the Tabs section adds
+    ;; a gap above it only on such frames.  Drop this line to get the
+    ;; title bar back.
+    (add-to-list 'default-frame-alist '(undecorated-round . t))
 
     )
 #+end_src
@@ -1350,6 +1355,44 @@ I'm using tool-bar+ to be able to enable the tool-bar for certain modes/buffers.
     (modern-tab-bar-current-glyphs '("  "))
     :config
     (require 'color)
+    ;; A gap above the strip on title-bar-less frames.  NS draws the tab
+    ;; bar above the internal border, so it touches the frame's top edge.
+    ;; Emacs fills a row's height with each glyph's background, so the
+    ;; gap is a first tab-bar line of its own, in the `tab-bar' face,
+    ;; which takes the buffer's background; the strip's own items keep
+    ;; the theme's tab-bar colour, saved in `sj-tab-strip-bg'.
+    (defvar sj-tab-strip-bg nil
+      "The theme's `tab-bar' background, kept for the tab strip.")
+    (defun sj-tab-bar-strip-faces (&rest _)
+      "Save the theme's tab-bar colour; give the bar the buffer's."
+      (let ((bar (face-background 'tab-bar nil t))
+            (bg (face-background 'default nil t)))
+        (unless (equal bar bg) (setq sj-tab-strip-bg bar))
+        (set-face-attribute 'tab-bar nil :background bg)))
+    (defun sj-tab-bar-strip (items)
+      "Paint ITEMS in the strip colour; lead with a gap on undecorated frames.
+The gap is as tall as the internal border, so the strip has the same
+margin on all four sides."
+      (let ((strip (or sj-tab-strip-bg (face-background 'tab-bar nil t))))
+        (dolist (item items)
+          (let ((s (and (consp item) (eq (car-safe (cdr item)) 'menu-item)
+                        (nth 2 item))))
+            (when (stringp s)
+              (add-face-text-property 0 (length s) `(:background ,strip) t s))))
+        (if (not (frame-parameter nil 'undecorated-round))
+            items
+          (cons `(sj-top-gap menu-item
+                             ,(concat (propertize
+                                       " " 'display
+                                       `(space :width (1)
+                                               :height (,(frame-parameter
+                                                          nil 'internal-border-width))))
+                                      (propertize "\n" 'face '(:height 0.1)))
+                             ignore)
+                items))))
+    (advice-add 'spacious-padding-set-faces :after #'sj-tab-bar-strip-faces)
+    (advice-add 'tab-bar-format-list :filter-return #'sj-tab-bar-strip)
+
     ;; Tabs as in VS Code.  modern-tab paints every tab with `tab-bar-tab'
     ;; and marks the current one by weight alone.  Here only the current
     ;; tab keeps the buffer's background; the others take the bar's, with
@@ -1408,7 +1451,7 @@ INDEX counts from 1."
                      (add-face-text-property
                       0 (length icon) (get-text-property 0 'face entry) t icon)
                      (concat icon (substring entry 2)))))
-        (let* ((bg (face-background 'tab-bar nil t))
+        (let* ((bg (or sj-tab-strip-bg (face-background 'tab-bar nil t)))
                (selected (eq (car tab) 'current-tab))
                ;; spacious-padding pads tabs with a box in the current
                ;; tab's colour; repaint it, or it frames the dimmed tab.
