@@ -786,6 +786,22 @@ drops the darkened background sleek-modeline sets with
 but not after this."
       (when (bound-and-true-p sleek-modeline-mode)
         (sleek-modeline--update-faces)))
+    (defun sj-window-divider-hairline (&rest _)
+      "Draw a 1px line at the far edge of each window divider.
+spacious-padding paints the whole divider in the background colour, so
+split windows run together.  Its faces are redone on every theme
+change, hence the advice on `spacious-padding-set-faces'.  Emacs uses
+the last-pixel face only on dividers at least 3px wide."
+      (let ((line (face-foreground 'shadow nil t)))
+        (set-face-attribute 'window-divider-last-pixel nil
+                            :foreground line :background line)))
+    :config
+    (advice-add 'spacious-padding-set-faces :after #'sj-window-divider-hairline)
+    ;; spacious-padding sets only the side-by-side divider; give stacked
+    ;; windows one too, on this frame and on frames made later.
+    (add-to-list 'default-frame-alist '(bottom-divider-width . 3))
+    (dolist (frame (frame-list))
+      (set-frame-parameter frame 'bottom-divider-width 3))
     :custom
     (spacious-padding-widths
      '( :internal-border-width 15
@@ -794,7 +810,7 @@ but not after this."
         :custom-button-width 3
         :tab-width 4
         :tab-bar-width 1
-        :right-divider-width 30
+        :right-divider-width 3
         :scroll-bar-width 8
         :fringe-width 8)))
 
