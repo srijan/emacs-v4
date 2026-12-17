@@ -555,9 +555,35 @@ themes declare =:background-mode= in their theme properties.
       (defun sj-appearance-save ()
         (ignore-errors
           (with-temp-file sj-appearance-file
-            (prin1 (list :theme (car custom-enabled-themes) :height sj-font-height)
+            (prin1 (list :theme (car custom-enabled-themes) :height sj-font-height
+                         :title-bar sj-title-bar)
                    (current-buffer)))))
       (add-hook 'kill-emacs-hook #'sj-appearance-save)
+
+      ;; Title bar or not, switched with `sj-toggle-title-bar' and kept in
+      ;; `sj-appearance'.  Without one, frames are undecorated-round
+      ;; (rounded corners kept, emacs-plus) and the tab bar would touch
+      ;; the top edge, so `sj-tab-bar-strip' in the Tabs section puts a
+      ;; gap above it on such frames.  Here, not after this block: elpaca
+      ;; runs :config after init, so `sj-appearance' is not yet set there.
+      (defvar sj-title-bar (plist-get sj-appearance :title-bar)
+        "Non-nil to give frames the macOS title bar.")
+      (defun sj-title-bar-apply ()
+        "Show or hide the title bar on every frame, per `sj-title-bar'."
+        (setf (alist-get 'undecorated-round default-frame-alist)
+              (not sj-title-bar))
+        (dolist (frame (frame-list))
+          (when (display-graphic-p frame)
+            (set-frame-parameter frame 'undecorated-round (not sj-title-bar))))
+        (when (fboundp 'tab-bar--update-tab-bar-lines)
+          (tab-bar--update-tab-bar-lines t)))
+      (defun sj-toggle-title-bar ()
+        "Switch between a title bar and a gap above the tab bar."
+        (interactive)
+        (setq sj-title-bar (not sj-title-bar))
+        (sj-title-bar-apply)
+        (message "Title bar %s" (if sj-title-bar "on" "off")))
+      (sj-title-bar-apply)
 
       (defun my/custom-faces (&rest _)
         (custom-set-faces
@@ -584,11 +610,6 @@ themes declare =:background-mode= in their theme properties.
     (setopt ns-use-srgb-colorspace nil)
     (add-to-list 'default-frame-alist '(ns-transparent-titlebar . t))
     (add-to-list 'default-frame-alist '(ns-appearance . dark))
-    ;; No title bar, rounded corners kept (emacs-plus).  The tab bar then
-    ;; touches the top edge; `sj-tab-bar-strip' in the Tabs section adds
-    ;; a gap above it only on such frames.  Drop this line to get the
-    ;; title bar back.
-    (add-to-list 'default-frame-alist '(undecorated-round . t))
 
     )
 #+end_src
