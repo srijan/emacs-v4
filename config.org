@@ -476,8 +476,13 @@ the placeholders instead of breaking.
       :if (display-graphic-p)
       :demand t
       :custom
-      (ef-themes-to-toggle '(ef-maris-light ef-maris-dark))
-      (ef-themes-headings
+      ;; ef-themes 2 makes the ef-themes-* options aliases of modus-themes-*
+      ;; when it loads, and an alias takes the target's value, so values set
+      ;; here under the ef- names were dropped.  Set the modus- names.  The
+      ;; two ef- options below are inert for the same reason; leave them
+      ;; off (they would set the tab bar and mode line in variable pitch).
+      (modus-themes-to-toggle '(ef-maris-light ef-maris-dark))
+      (modus-themes-headings
        '((0 . (variable-pitch semibold 1.2))
          (1 . (variable-pitch semibold 1.1))
          (agenda-date . (variable-pitch 1.2))
